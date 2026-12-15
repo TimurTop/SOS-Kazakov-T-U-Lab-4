@@ -1,0 +1,1730 @@
+openapi: 3.0.3
+
+info:
+  title: API Магазина игр
+  description: |
+    REST API для **Web-приложения Магазин игр**.
+
+    ## Возможности
+    * Регистрация, авторизация, JWT-сессии (access + refresh).
+    * Управление профилем покупателя.
+    * Каталог игр: фильтры, поиск, пагинация, сортировка.
+    * Категории товаров (полный CRUD, поддержка вложенности, дерево).
+    * Серверная корзина, оформление и оплата заказов.
+    * История заказов, библиотека купленных игр, запрос возврата.
+    * Админ-панель: игры, изображения, категории, заказы, возвраты, пользователи, статистика.
+    * Генерация отчётов (PDF, DOCX, XLSX, ODT).
+    * Служебные эндпоинты (health, version).
+
+    ## Авторизация
+    Большинство операций требуют заголовка `Authorization: Bearer <accessToken>`.
+    Access-токен живёт 15 минут, refresh — 7 дней.
+
+    Публичные эндпоинты: регистрация, вход, refresh, просмотр каталога и категорий, health, version.
+
+    ## Финансовые данные
+    Информация о финансах (заказы, возвраты, выплаты разработчикам) доступна **только через отчёты**.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8080/v1
+
+tags:
+  - name: Auth
+    description: Регистрация, вход, обновление и отзыв токенов
+  - name: Users
+    description: Профиль, библиотека, история заказов и управление пользователями
+  - name: Games
+    description: Каталог игр
+  - name: Categories
+    description: Категории игр
+  - name: Cart
+    description: Корзина и оформление заказов
+  - name: Orders
+    description: Заказы, оплата и возвраты
+  - name: Reports
+    description: Генерация отчётов (PDF, DOCX, XLSX, ODT)
+  - name: Admin
+    description: Административные операции (роль admin)
+  - name: System
+    description: Служебные эндпоинты
+
+security:
+  - bearerAuth: []
+
+paths:
+
+  /health:
+    get:
+      tags: [System]
+      summary: Проверка работоспособности сервиса
+      operationId: healthCheck
+      security: []
+      responses:
+        '200':
+          description: Сервис работает
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: "ok" }
+                  timestamp: { type: string, format: date-time }
+
+  /version:
+    get:
+      tags: [System]
+      summary: Версия API
+      operationId: getVersion
+      security: []
+      responses:
+        '200':
+          description: Информация о версии
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  apiVersion: { type: string, example: "1.0.0" }
+                  buildDate: { type: string, format: date }
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация нового покупателя
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterInput'
+            example:
+              email: "timur@example.com"
+              password: "SuperSecretPassword"
+              username: "TimurKosmos"
+      responses:
+        '201':
+          description: Пользователь зарегистрирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Email уже занят
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход в систему
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+            example:
+              email: "timur@example.com"
+              password: "SuperSecretPassword"
+      responses:
+        '200':
+          description: Успешный вход
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Обновление access-токена по refresh-токену
+      operationId: refreshToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200':
+          description: Новая пара токенов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Выход из системы (отзыв refresh-токена)
+      operationId: logout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '204':
+          description: Токен отозван
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Профиль текущего пользователя
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: Данные профиля
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [Users]
+      summary: Обновить профиль
+      operationId: updateCurrentUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPatch'
+      responses:
+        '200':
+          description: Профиль обновлён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [Users]
+      summary: Удалить аккаунт текущего пользователя
+      description: |
+        Полное удаление аккаунта (GDPR). Заказы, корзина, библиотека
+        и заявки на возврат удаляются. Действие необратимо.
+      operationId: deleteCurrentUser
+      responses:
+        '204':
+          description: Аккаунт удалён
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/me/password:
+    put:
+      tags: [Users]
+      summary: Сменить пароль
+      operationId: changePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oldPassword, newPassword]
+              properties:
+                oldPassword: { type: string }
+                newPassword: { type: string, minLength: 8 }
+      responses:
+        '204':
+          description: Пароль изменён
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/me/library:
+    get:
+      tags: [Users]
+      summary: Библиотека игр текущего пользователя
+      operationId: getMyLibrary
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: search
+          in: query
+          description: Поиск по названию игры (подстрока)
+          schema: { type: string, example: "Witcher" }
+      responses:
+        '200':
+          description: Постраничный список купленных игр
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LibraryEntry'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/me/orders:
+    get:
+      tags: [Orders]
+      summary: История заказов текущего пользователя
+      operationId: getMyOrders
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/OrderStatus'
+      responses:
+        '200':
+          description: Постраничный список заказов пользователя
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Order'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /games:
+    get:
+      tags: [Games]
+      summary: Получить список игр
+      description: Постраничный список с фильтрами, поиском и сортировкой.
+      operationId: getAllGames
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/SortParam'
+        - $ref: '#/components/parameters/OrderParam'
+        - name: categoryId
+          in: query
+          schema: { type: integer, example: 1 }
+        - name: search
+          in: query
+          schema: { type: string, example: Team Fortress }
+        - name: minPrice
+          in: query
+          schema: { type: number, format: float, example: 10.0 }
+        - name: maxPrice
+          in: query
+          schema: { type: number, format: float, example: 500.0 }
+        - name: developer
+          in: query
+          schema: { type: string, example: Valve }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/GameStatus'
+      responses:
+        '200':
+          description: Список игр
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Game'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+    post:
+      tags: [Games]
+      summary: Создать страницу игры
+      operationId: createGamePage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameInput'
+      responses:
+        '201':
+          description: Игра создана
+          headers:
+            Location:
+              schema: { type: string, example: /games/15 }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: SKU уже существует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /games/{gameId}:
+    parameters:
+      - $ref: '#/components/parameters/GameIdParam'
+    get:
+      tags: [Games]
+      summary: Получить игру по ID
+      operationId: getGameById
+      security: []
+      responses:
+        '200':
+          description: Игра найдена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Games]
+      summary: Полное обновление страницы игры
+      operationId: updateGame
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameInput'
+      responses:
+        '200':
+          description: Игра обновлена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Games]
+      summary: Частичное обновление страницы игры
+      operationId: patchGame
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GamePatch'
+      responses:
+        '200':
+          description: Страница игры обновлена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Games]
+      summary: Удалить страницу игры (только админ)
+      description: Soft delete — игра помечается как удалённая, но остаётся в истории заказов.
+      operationId: deleteGame
+      responses:
+        '204':
+          description: Страница игры удалена
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games/{gameId}/images:
+    parameters:
+      - $ref: '#/components/parameters/GameIdParam'
+    get:
+      tags: [Games]
+      summary: Список изображений игры
+      operationId: listGameImages
+      security: []
+      responses:
+        '200':
+          description: Список изображений
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Image'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Games]
+      summary: Загрузить изображения игры (несколько)
+      description: |
+        Принимает несколько файлов. Первое загруженное изображение становится
+        обложкой (`isPrimary=true`) и отражается в `Game.imageUrl`, если
+        обложки ещё нет.
+      operationId: uploadGameImages
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        '201':
+          description: Изображения загружены
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Image'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games/{gameId}/images/{imageId}:
+    parameters:
+      - $ref: '#/components/parameters/GameIdParam'
+      - $ref: '#/components/parameters/ImageIdParam'
+    delete:
+      tags: [Games]
+      summary: Удалить изображение игры
+      description: |
+        Если удаляется изображение с `isPrimary=true`, обложкой становится
+        следующее изображение из галереи (или `imageUrl` очищается, если
+        изображений не осталось).
+      operationId: deleteGameImage
+      responses:
+        '204':
+          description: Изображение удалено
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /categories:
+    get:
+      tags: [Categories]
+      summary: Список категорий
+      description: |
+        При `tree=false` возвращает плоский список с `parentId`.
+        При `tree=true` возвращает дерево с вложенными `children`
+        (поле `parentId` в корне игнорируется).
+      operationId: getAllCategories
+      security: []
+      parameters:
+        - name: tree
+          in: query
+          description: Возвращать дерево категорий
+          schema: { type: boolean, default: false }
+        - name: parentId
+          in: query
+          description: Фильтр по родительской категории (только при tree=false)
+          schema: { type: integer, format: int64, nullable: true }
+      responses:
+        '200':
+          description: Список категорий
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Category'
+    post:
+      tags: [Categories]
+      summary: Создать категорию (только админ)
+      operationId: createCategory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryInput'
+      responses:
+        '201':
+          description: Категория создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /categories/{categoryId}:
+    parameters:
+      - name: categoryId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, example: 1 }
+    get:
+      tags: [Categories]
+      summary: Получить категорию по ID
+      operationId: getCategoryById
+      security: []
+      responses:
+        '200':
+          description: Категория
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Categories]
+      summary: Полное обновление категории (только админ)
+      operationId: updateCategory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryInput'
+      responses:
+        '200':
+          description: Категория обновлена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Categories]
+      summary: Удалить категорию (только админ)
+      operationId: deleteCategory
+      responses:
+        '204':
+          description: Категория удалена
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: В категории есть игры — сначала перенесите их
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /cart:
+    get:
+      tags: [Cart]
+      summary: Текущая корзина пользователя
+      operationId: getMyCart
+      responses:
+        '200':
+          description: Содержимое корзины
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /cart/items/{gameId}:
+    parameters:
+      - $ref: '#/components/parameters/GameIdParam'
+    put:
+      tags: [Cart]
+      summary: Добавить игру в корзину (идемпотентно)
+      description: |
+        Идемпотентно добавляет игру в корзину. Если игра уже в корзине —
+        возвращает текущее содержимое без ошибки.
+      operationId: addCartItem
+      responses:
+        '200':
+          description: Корзина после добавления
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Игра уже в библиотеке пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Cart]
+      summary: Удалить игру из корзины
+      operationId: removeCartItem
+      responses:
+        '204':
+          description: Игра удалена из корзины
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /cart/checkout:
+    post:
+      tags: [Cart, Orders]
+      summary: Оформить заказ из текущей корзины
+      description: |
+        Создаёт заказ из содержимого серверной корзины пользователя.
+        После оформления корзина очищается.
+      operationId: checkoutOrder
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutInput'
+      responses:
+        '201':
+          description: Заказ создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Корзина пуста или недостаточно баланса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /orders/{orderId}:
+    parameters:
+      - $ref: '#/components/parameters/OrderIdParam'
+    get:
+      tags: [Orders]
+      summary: Получить заказ по ID
+      operationId: getOrderById
+      responses:
+        '200':
+          description: Заказ найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Orders]
+      summary: Отменить заказ
+      operationId: cancelOrder
+      responses:
+        '200':
+          description: Заказ отменён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Заказ уже нельзя отменить
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /orders/{orderId}/payment:
+    parameters:
+      - $ref: '#/components/parameters/OrderIdParam'
+    post:
+      tags: [Orders]
+      summary: Инициировать оплату заказа
+      operationId: initiatePayment
+      responses:
+        '200':
+          description: Ссылка на платёжную страницу
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentInitResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Заказ уже оплачен или отменён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /orders/{orderId}/payment/confirm:
+    parameters:
+      - $ref: '#/components/parameters/OrderIdParam'
+      - name: X-Signature
+        in: header
+        required: true
+        description: HMAC-SHA256 подпись тела запроса (секрет платёжной системы)
+        schema: { type: string }
+    post:
+      tags: [Orders]
+      summary: Подтвердить оплату (webhook от платёжной системы)
+      operationId: confirmPayment
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [transactionId, status]
+              properties:
+                transactionId: { type: string }
+                status: { type: string, enum: [success, failed] }
+      responses:
+        '200':
+          description: Статус обновлён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /orders/{orderId}/refund:
+    parameters:
+      - $ref: '#/components/parameters/OrderIdParam'
+    post:
+      tags: [Orders]
+      summary: Запросить возврат игры из заказа
+      description: |
+        Создаёт заявку на возврат конкретной игры из заказа.
+        После одобрения администратором игра исчезает из библиотеки пользователя.
+      operationId: requestRefund
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequestInput'
+      responses:
+        '201':
+          description: Заявка на возврат создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Возврат невозможен (уже возвращена, не оплачена или истёк срок)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /reports/orders:
+    get:
+      tags: [Reports]
+      summary: Отчёт по заказам за период
+      operationId: generateOrdersReport
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date, example: "2024-01-01" }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date, example: "2024-12-31" }
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/OrderStatus'
+        - name: format
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [pdf, docx, xlsx, odt]
+      responses:
+        '200':
+          description: Файл отчёта
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+            application/vnd.oasis.opendocument.text:
+              schema: { type: string, format: binary }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /reports/sales:
+    get:
+      tags: [Reports]
+      summary: Отчёт по продажам (агрегированный)
+      operationId: generateSalesReport
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [day, week, month, quarter, year]
+            default: month
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [pdf, xlsx]
+            default: pdf
+      responses:
+        '200':
+          description: Файл отчёта
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /reports/customers/{customerId}/orders:
+    get:
+      tags: [Reports]
+      summary: Персональный отчёт по заказам клиента
+      operationId: generateCustomerReport
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [pdf, docx]
+            default: pdf
+      responses:
+        '200':
+          description: Файл отчёта
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema: { type: string, format: binary }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/orders:
+    get:
+      tags: [Admin]
+      summary: Все заказы (только админ)
+      operationId: adminGetAllOrders
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/OrderStatus'
+        - name: customerId
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Список заказов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Order'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/orders/{orderId}:
+    parameters:
+      - $ref: '#/components/parameters/OrderIdParam'
+    get:
+      tags: [Admin]
+      summary: Получить заказ (только админ)
+      operationId: adminGetOrder
+      responses:
+        '200':
+          description: Заказ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Admin]
+      summary: Изменить статус заказа (только админ)
+      operationId: adminUpdateOrderStatus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  $ref: '#/components/schemas/OrderStatus'
+      responses:
+        '200':
+          description: Статус обновлён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      tags: [Admin]
+      summary: Полностью удалить заказ (только админ)
+      description: |
+        Hard delete — заказ и связанные позиции безвозвратно удаляются из БД.
+        Для истории предпочтителен `DELETE /orders/{orderId}` (cancel).
+      operationId: adminDeleteOrder
+      responses:
+        '204':
+          description: Заказ удалён
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /admin/refunds:
+    get:
+      tags: [Admin]
+      summary: Список заявок на возврат (только админ)
+      operationId: adminGetRefunds
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, approved, rejected]
+        - name: orderId
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: customerId
+          in: query
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Постраничный список заявок
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RefundRequest'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/refunds/{refundId}:
+    parameters:
+      - $ref: '#/components/parameters/RefundIdParam'
+    patch:
+      tags: [Admin]
+      summary: Одобрить/отклонить заявку на возврат (только админ)
+      operationId: adminResolveRefund
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminRefundResolveInput'
+      responses:
+        '200':
+          description: Заявка обновлена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Заявка уже рассмотрена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: Список пользователей (только админ)
+      operationId: adminGetUsers
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: role
+          in: query
+          schema: { type: string, enum: [customer, admin] }
+      responses:
+        '200':
+          description: Список пользователей
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/users/{userId}:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Admin]
+      summary: Получить пользователя (только админ)
+      operationId: adminGetUser
+      responses:
+        '200':
+          description: Пользователь
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Admin]
+      summary: Изменить роль/статус пользователя (только админ)
+      operationId: adminUpdateUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [customer, admin] }
+                blocked: { type: boolean }
+      responses:
+        '200':
+          description: Пользователь обновлён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      tags: [Admin]
+      summary: Удалить пользователя (только админ)
+      description: Полное удаление аккаунта вместе с заказами, корзиной, библиотекой.
+      operationId: adminDeleteUser
+      responses:
+        '204':
+          description: Пользователь удалён
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /admin/stats:
+    get:
+      tags: [Admin]
+      summary: Сводная статистика магазина (только админ)
+      description: |
+        Возвращает агрегированные показатели магазина.
+        **Финансовые данные (выручка, выплаты разработчикам) доступны только через отчёты.**
+      operationId: adminGetStats
+      parameters:
+        - name: from
+          in: query
+          description: Начало периода (включительно)
+          schema: { type: string, format: date, example: "2024-01-01" }
+        - name: to
+          in: query
+          description: Конец периода (включительно)
+          schema: { type: string, format: date, example: "2024-12-31" }
+      responses:
+        '200':
+          description: Статистика
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminStats'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access-токен, полученный через /auth/login
+
+  parameters:
+    GameIdParam:
+      name: gameId
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1, example: 1 }
+    OrderIdParam:
+      name: orderId
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1, example: 101 }
+    RefundIdParam:
+      name: refundId
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1, example: 501 }
+    ImageIdParam:
+      name: imageId
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1, example: 1 }
+    PageParam:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    LimitParam:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    SortParam:
+      name: sort
+      in: query
+      description: Поле сортировки
+      schema:
+        type: string
+        enum: [price, createdAt, name, developer, publisher]
+        default: createdAt
+    OrderParam:
+      name: order
+      in: query
+      description: Направление сортировки
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: asc
+
+  responses:
+    BadRequest:
+      description: Некорректный запрос (ошибка валидации)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Требуется авторизация
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Недостаточно прав
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Ресурс не найден
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Машиночитаемый строковый код ошибки
+          example: "GAME_NOT_FOUND"
+        httpStatus:
+          type: integer
+          description: HTTP-статус ответа (дублирует его для удобства клиентов)
+          example: 404
+        message:
+          type: string
+          example: "Ресурс не найден"
+        details:
+          type: string
+          example: "Game ID=999 does not exist"
+        timestamp: { type: string, format: date-time }
+
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 20 }
+        total: { type: integer, example: 137 }
+        totalPages: { type: integer, example: 7 }
+
+    Currency:
+      type: string
+      enum: [RUB, USD, EUR]
+      default: RUB
+      example: RUB
+
+    Image:
+      type: object
+      required: [id, url]
+      properties:
+        id: { type: integer, format: int64, readOnly: true, example: 1 }
+        url: { type: string, format: uri, example: "https://cdn.example.com/games/1/shot-1.jpg" }
+        isPrimary: { type: boolean, default: false }
+        uploadedAt: { type: string, format: date-time, readOnly: true }
+
+    RegisterInput:
+      type: object
+      required: [email, password, username]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8, format: password }
+        username: { type: string, minLength: 2 }
+
+    LoginInput:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password }
+
+    AuthResponse:
+      type: object
+      required: [accessToken, refreshToken, expiresIn, user]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        expiresIn: { type: integer, example: 900 }
+        tokenType: { type: string, example: Bearer }
+        user:
+          $ref: '#/components/schemas/User'
+
+    User:
+      type: object
+      required: [id, email, username, role]
+      properties:
+        id: { type: integer, format: int64, readOnly: true, example: 42 }
+        email: { type: string, format: email }
+        username: { type: string }
+        role:
+          type: string
+          enum: [customer, admin]
+          example: customer
+        blocked: { type: boolean, default: false }
+        createdAt: { type: string, format: date-time, readOnly: true }
+        updatedAt: { type: string, format: date-time, readOnly: true }
+
+    UserPatch:
+      type: object
+      properties:
+        username: { type: string }
+
+    GameStatus:
+      type: string
+      enum: [available, discontinued]
+
+    Game:
+      type: object
+      required: [id, sku, name, price, currency, categoryId, status]
+      properties:
+        id: { type: integer, format: int64, readOnly: true, example: 1 }
+        sku:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: '^[A-Z0-9-]+$'
+          example: "GAME-001"
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+        price:
+          type: number
+          format: float
+          minimum: 0
+          example: 45.50
+        currency:
+          $ref: '#/components/schemas/Currency'
+        categoryId: { type: integer, format: int64, example: 1 }
+        category:
+          $ref: '#/components/schemas/Category'
+        developer: { type: string, example: "Valve" }
+        publisher: { type: string, example: "Valve" }
+        imageUrl:
+          type: string
+          format: uri
+          description: URL обложки (совпадает с первым изображением с isPrimary=true)
+        images:
+          type: array
+          description: Галерея изображений
+          items:
+            $ref: '#/components/schemas/Image'
+        status:
+          $ref: '#/components/schemas/GameStatus'
+        createdAt: { type: string, format: date-time, readOnly: true }
+        updatedAt: { type: string, format: date-time, readOnly: true }
+
+    GameInput:
+      type: object
+      required: [sku, name, price, categoryId]
+      properties:
+        sku: { type: string, example: "GAME-002" }
+        name: { type: string, example: "Warhammer 40,000: Space Marine 2" }
+        description: { type: string }
+        price: { type: number, format: float, minimum: 0, example: 89.90 }
+        currency:
+          $ref: '#/components/schemas/Currency'
+        categoryId: { type: integer, example: 1 }
+        developer: { type: string, example: "Saber Interactive" }
+        publisher: { type: string, example: "Focus Entertainment" }
+        imageUrl: { type: string, format: uri }
+        status:
+          $ref: '#/components/schemas/GameStatus'
+
+    GamePatch:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        price: { type: number, format: float, minimum: 0 }
+        currency:
+          $ref: '#/components/schemas/Currency'
+        categoryId: { type: integer }
+        developer: { type: string }
+        publisher: { type: string }
+        imageUrl: { type: string, format: uri }
+        status:
+          $ref: '#/components/schemas/GameStatus'
+
+    Category:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer, format: int64, readOnly: true, example: 1 }
+        name: { type: string, example: "Roguelike" }
+        description: { type: string }
+        parentId: { type: integer, format: int64, nullable: true, example: null }
+        children:
+          type: array
+          description: Заполняется только при `tree=true` в GET /categories
+          items:
+            $ref: '#/components/schemas/Category'
+        createdAt: { type: string, format: date-time, readOnly: true }
+
+    CategoryInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, example: "Выживание" }
+        description: { type: string }
+        parentId: { type: integer, nullable: true }
+
+    OrderStatus:
+      type: string
+      enum: [created, awaiting_payment, paid, cancelled, refunded]
+
+    CartItem:
+      type: object
+      required: [gameId, gameName, price]
+      properties:
+        gameId: { type: integer, format: int64, example: 1 }
+        gameName:
+          type: string
+          description: Название игры на момент добавления в корзину (snapshot)
+        imageUrl:
+          type: string
+          format: uri
+          description: Изображение на момент добавления в корзину (snapshot)
+        price:
+          type: number
+          format: float
+          readOnly: true
+          description: Цена на момент добавления в корзину (snapshot)
+
+    Cart:
+      type: object
+      required: [items, totalAmount, currency]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItem'
+        totalAmount: { type: number, format: float, example: 59.98 }
+        currency:
+          $ref: '#/components/schemas/Currency'
+
+    CheckoutInput:
+      type: object
+      properties:
+        paymentMethod:
+          type: string
+          enum: [card, online]
+          default: online
+        comment: { type: string }
+
+    OrderItem:
+      type: object
+      required: [gameId, gameName, price]
+      properties:
+        gameId: { type: integer, format: int64, example: 1 }
+        gameName:
+          type: string
+          readOnly: true
+          description: Название игры на момент оформления заказа (snapshot)
+        price:
+          type: number
+          format: float
+          readOnly: true
+          description: Цена на момент оформления заказа (snapshot)
+
+    Order:
+      type: object
+      required: [id, customerId, items, totalAmount, currency, status]
+      properties:
+        id: { type: integer, format: int64, readOnly: true, example: 101 }
+        customerId: { type: integer, format: int64, readOnly: true }
+        customer:
+          $ref: '#/components/schemas/User'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        totalAmount: { type: number, format: float, example: 59.98 }
+        currency:
+          $ref: '#/components/schemas/Currency'
+        paymentMethod:
+          type: string
+          enum: [card, online]
+        comment: { type: string }
+        partiallyRefunded:
+          type: boolean
+          default: false
+          description: true, если возвращена хотя бы одна игра, но не весь заказ
+        refundedItems:
+          type: array
+          description: gameId игр, по которым был произведён возврат
+          items: { type: integer, format: int64 }
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        createdAt: { type: string, format: date-time, readOnly: true }
+        updatedAt: { type: string, format: date-time, readOnly: true }
+
+    PaymentInitResponse:
+      type: object
+      properties:
+        paymentUrl: { type: string, format: uri, example: "https://pay.example.com/abc123" }
+        paymentId: { type: string, example: "pay_abc123" }
+        amount: { type: number, format: float, example: 59.98 }
+        currency:
+          $ref: '#/components/schemas/Currency'
+        expiresAt: { type: string, format: date-time }
+
+    LibraryEntry:
+      type: object
+      required: [gameId, gameName, orderId, purchasedAt, refundable]
+      properties:
+        gameId: { type: integer, format: int64, example: 1 }
+        gameName: { type: string, example: "The Witcher 3" }
+        imageUrl: { type: string, format: uri }
+        developer: { type: string, example: "CD Projekt Red" }
+        orderId: { type: integer, format: int64, example: 101 }
+        purchasedAt: { type: string, format: date-time, readOnly: true }
+        refundable: { type: boolean, example: true }
+
+    RefundRequestInput:
+      type: object
+      required: [gameId]
+      properties:
+        gameId: { type: integer, format: int64, example: 1 }
+        reason: { type: string, maxLength: 500 }
+
+    AdminRefundResolveInput:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [approved, rejected]
+        comment: { type: string, maxLength: 500 }
+
+    RefundRequest:
+      type: object
+      required: [id, orderId, gameId, amount, currency, status, createdAt]
+      properties:
+        id: { type: integer, format: int64, readOnly: true, example: 501 }
+        orderId: { type: integer, format: int64, readOnly: true, example: 101 }
+        customerId: { type: integer, format: int64, readOnly: true, example: 42 }
+        gameId: { type: integer, format: int64, readOnly: true, example: 1 }
+        gameName: { type: string, readOnly: true, example: "The Witcher 3" }
+        amount: { type: number, format: float, example: 29.99 }
+        currency:
+          $ref: '#/components/schemas/Currency'
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+          example: pending
+        reason: { type: string }
+        adminComment: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time, readOnly: true }
+        resolvedAt: { type: string, format: date-time, readOnly: true }
+
+    AdminStats:
+      type: object
+      properties:
+        totalOrders: { type: integer, example: 1523 }
+        totalUsers: { type: integer, example: 320 }
+        totalGames: { type: integer, example: 87 }
+        ordersByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+          example:
+            created: 12
+            paid: 45
+            cancelled: 3
+            refunded: 8
+        topGames:
+          type: array
+          items:
+            type: object
+            properties:
+              gameId: { type: integer }
+              name: { type: string }
+              sold: { type: integer }
